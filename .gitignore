@@ -1,0 +1,57 @@
+# ==============================================================================
+# ICICI Bank Threat Platform - .gitignore
+# ==============================================================================
+
+# User-requested exclusions
+Reports/
+Installer/
+
+# Compiled distribution & build artifacts (keep repo small & clean)
+dist/
+Threat_Backend/dist/
+build/
+Threat_Backend/build/
+*.exe
+*.dll
+*.pyd
+
+# Large archives
+*.7z
+*.zip
+*.tar.gz
+
+# Python byte-code & caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+
+# Virtual environments & local configs
+.env
+.venv/
+venv/
+ENV/
+env/
+
+# Generated sample/test PDFs
+*.pdf
+Threat_Backend/*.pdf
+
+# Temporary files, old logs & scratch outputs
+~$*
+.~lock.*
+*.log
+run_output.txt
+Threat_Backend/old_diff.txt
+Threat_Backend/odt_content.txt
+CAN_Merged_backup*.xlsx
+
+# Backup git markers
+*.git_*backup*
+.git_*/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+Logo.png
