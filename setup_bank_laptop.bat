@@ -1,9 +1,10 @@
 @echo off
 setlocal EnableDelayedExpansion
 title ICICI Bank - Threat Platform Setup (Bank Laptop)
+
 set "BASE=%~dp0"
 set "BACKEND_DIR=%BASE%Threat_Backend"
-set "VENV_DIR=%BACKEND_DIR%\venv"
+set "VENV_DIR=%BASE%venv"
 
 echo ============================================================
 echo   ICICI Bank - Cyber Threat Platform Initial Setup
@@ -45,7 +46,7 @@ if not exist "%VENV_DIR%\Scripts\python.exe" (
     )
     echo [SUCCESS] Virtual environment created.
 ) else (
-    echo [INFO] Existing virtual environment found.
+    echo [INFO] Existing virtual environment found at %VENV_DIR%.
 )
 
 set "VENV_PYTHON=%VENV_DIR%\Scripts\python.exe"
@@ -59,31 +60,31 @@ echo.
 
 "!VENV_PIP!" install --upgrade pip --trusted-host pypi.org --trusted-host files.pythonhosted.org --trusted-host pypi.python.org
 
-if exist "%BACKEND_DIR%\requirements.txt" (
+if exist "%BASE%requirements.txt" (
+    echo [INFO] Installing requirements from requirements.txt ...
+    "!VENV_PIP!" install -r "%BASE%requirements.txt" --trusted-host pypi.org --trusted-host files.pythonhosted.org --trusted-host pypi.python.org
+) else if exist "%BACKEND_DIR%\requirements.txt" (
     echo [INFO] Installing requirements from Threat_Backend\requirements.txt ...
     "!VENV_PIP!" install -r "%BACKEND_DIR%\requirements.txt" --trusted-host pypi.org --trusted-host files.pythonhosted.org --trusted-host pypi.python.org
-    if !errorlevel! neq 0 (
-        echo.
-        echo [WARNING] Some packages failed to install. Check corporate network access.
-    ) else (
-        echo.
-        echo [SUCCESS] All dependencies installed successfully!
-    )
+)
+
+if !errorlevel! neq 0 (
+    echo.
+    echo [WARNING] Some packages failed to install. Check corporate network access.
+) else (
+    echo.
+    echo [SUCCESS] All dependencies installed successfully!
 )
 
 echo.
 echo ============================================================
-echo   SETUP COMPLETE! YOU CAN NOW RUN THE PLATFORM IN 3 WAYS:
+echo   SETUP COMPLETE! YOU CAN NOW RUN THE PLATFORM:
 echo ============================================================
 echo.
-echo   1. Web Application (UI in Browser):
-echo      Double-click -> run_web_platform.bat
+echo   Double-click -> run_web_platform.bat
 echo.
-echo   2. Bulk CAN Reports Generator:
-echo      Double-click -> run_can_reports.bat
-echo.
-echo   3. Ad-hoc URL Threat Scanner (Terminal):
-echo      Double-click -> run_report.bat
+echo   It will automatically start the Backend & Web UI,
+echo   and open the dashboard in your browser.
 echo ============================================================
 echo.
 pause
