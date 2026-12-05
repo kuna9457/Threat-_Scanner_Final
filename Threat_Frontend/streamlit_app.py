@@ -12,6 +12,7 @@ _front_dir = os.path.dirname(os.path.abspath(__file__))
 if _front_dir not in sys.path:
     sys.path.insert(0, _front_dir)
 import ipat_service
+import url_classifier_service
 
 st.set_page_config(
     page_title="ICICI Bank — Cyber Threat Intelligence Platform",
@@ -328,7 +329,13 @@ with st.sidebar:
     st.markdown("### 🧭 Navigation")
     app_mode = st.radio(
         "Select Module",
-        ["Threat Scanner", "Enterprise Risk Assessment", "Email Assessment", "IPAT Exception"]
+        [
+            "Threat Scanner",
+            "API vs Web URL Classifier",
+            "Enterprise Risk Assessment",
+            "Email Assessment",
+            "IPAT Exception",
+        ]
     )
     st.markdown("---")
     st.markdown("### ⚙️ Settings")
@@ -1179,6 +1186,239 @@ if app_mode == "IPAT Exception":
             mime="text/csv",
             use_container_width=True
         )
+
+    render_icici_footer()
+    st.stop()
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# API vs WEB BROWSING URL CLASSIFIER PAGE
+# ══════════════════════════════════════════════════════════════════════════════
+if app_mode == "API vs Web URL Classifier":
+    render_icici_header("API Calling vs. Web Browsing URL Classifier")
+    st.markdown(
+        "<p style='color:#64748B; margin-top:-10px;'>"
+        "Inspect multiple URLs using static heuristics (hostname, path, extension, query, port) and "
+        "live HTTP probing (Content-Type, DOM/JSON/SOAP body, gateway headers, status codes) to determine "
+        "whether each URL is an <b>API Calling URL</b> (API Gateway) or a <b>Normal Web Browser URL</b> (Forward Proxy / SWG).</p>",
+        unsafe_allow_html=True,
+    )
+    st.markdown('<div class="section-divider"></div>', unsafe_allow_html=True)
+
+    in_col1, in_col2 = st.columns([2, 1])
+    with in_col1:
+        st.markdown(f"### <span style='color:{ICICI_NAVY}'>📝 Enter Multiple URLs</span>", unsafe_allow_html=True)
+        raw_urls_input = st.text_area(
+            "Enter URLs (one per line, or comma-separated)",
+            placeholder=(
+                "https://api.github.com/users/octocat\n"
+                "https://www.icicibank.com/personal-banking\n"
+                "https://esign.egov-nsdl.com/nsdl-esp/authenticate/esign-doc/resources/Aadhar_E-KYC_Form.pdf\n"
+                "https://jsonplaceholder.typicode.com/posts/1"
+            ),
+            height=150,
+            key="classifier_urls_text",
+        )
+    with in_col2:
+        st.markdown(f"### <span style='color:{ICICI_NAVY}'>📂 Or Load From File</span>", unsafe_allow_html=True)
+        uploaded_url_file = st.file_uploader(
+            "Optional (.txt, .csv, .xlsx)",
+            type=["txt", "csv", "xlsx", "xls"],
+            key="classifier_url_file",
+        )
+        enable_live_probe = st.checkbox(
+            "🌐 Enable Live Network Probe",
+            value=True,
+            help="Probes each URL over HTTP/HTTPS (SSL verification bypassed for corporate proxy) to inspect Content-Type, response payload, status code, and gateway headers.",
+            key="classifier_live_probe",
+        )
+        probe_timeout = st.slider(
+            "Probe Timeout (seconds)",
+            min_value=2,
+            max_value=15,
+            value=6,
+            disabled=not enable_live_probe,
+            key="classifier_timeout",
+        )
+
+    btn_col1, btn_col2, btn_spacer = st.columns([1.4, 1, 3.6])
+    with btn_col1:
+        run_cls_clicked = st.button("🔍 Inspect & Classify URLs", use_container_width=True, key="btn_run_classifier")
+    with btn_col2:
+        clear_cls_clicked = st.button("🗑️ Clear Results", use_container_width=True, key="btn_clear_classifier")
+
+    if clear_cls_clicked:
+        st.session_state.pop("classifier_results", None)
+        st.rerun()
+
+    if run_cls_clicked:
+        parsed_urls = url_classifier_service.parse_url_inputs(raw_urls_input, uploaded_url_file)
+        if not parsed_urls:
+            st.error("Please enter at least one URL or upload a file containing URLs.")
+        else:
+            with st.spinner(f"Inspecting {len(parsed_urls)} URL(s) ({'Static + Live Probe' if enable_live_probe else 'Static Analysis Only'})…"):
+                cls_results = url_classifier_service.classify_batch(
+                    parsed_urls,
+                    probe=enable_live_probe,
+                    timeout=probe_timeout,
+                )
+            st.session_state["classifier_results"] = cls_results
+            st.success(f"✅ Inspection complete for {len(cls_results)} URL(s)!")
+
+    cls_results = st.session_state.get("classifier_results")
+    if cls_results:
+        st.markdown('<div class="section-divider"></div>', unsafe_allow_html=True)
+
+        total_urls = len(cls_results)
+        api_count = sum(1 for r in cls_results if r["short_label"] == "API Calling URL")
+        web_count = sum(1 for r in cls_results if r["short_label"] == "Normal Web Browser URL")
+        ambig_count = sum(1 for r in cls_results if r["short_label"] == "Ambiguous / Hybrid")
+
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("Total URLs Inspected", total_urls)
+        m2.metric("🔌 API Calling URLs", api_count)
+        m3.metric("🌐 Normal Web Browser URLs", web_count)
+        m4.metric("⚖️ Ambiguous / Hybrid", ambig_count)
+
+        # Filter controls
+        f_col1, f_col2 = st.columns([1.5, 2.5])
+        with f_col1:
+            cls_filter = st.selectbox(
+                "Filter by Classification",
+                ["All", "API Calling URL", "Normal Web Browser URL", "Ambiguous / Hybrid"],
+                key="cls_filter_type",
+            )
+        with f_col2:
+            cls_search = st.text_input(
+                "🔎 Search URL or Finding",
+                placeholder="Type domain, path, or header keyword...",
+                key="cls_search_kw",
+            )
+
+        filtered_results = cls_results
+        if cls_filter != "All":
+            filtered_results = [r for r in filtered_results if r["short_label"] == cls_filter]
+        if cls_search.strip():
+            kw = cls_search.strip().lower()
+            filtered_results = [
+                r for r in filtered_results
+                if kw in r["url"].lower()
+                or kw in r["category"].lower()
+                or kw in r["routing"].lower()
+                or any(kw in ev.lower() for ev in r.get("evidence", []))
+            ]
+
+        st.markdown(
+            f"### <span style='color:{ICICI_NAVY}'>📊 Classification Results ({len(filtered_results)} of {total_urls})</span>",
+            unsafe_allow_html=True,
+        )
+
+        summary_df = url_classifier_service.results_to_dataframe(filtered_results)
+        if not summary_df.empty:
+            def _style_classification(val):
+                if val == "API Calling URL":
+                    return "background-color:#EFF6FF; color:#1D4ED8; font-weight:700;"
+                elif val == "Normal Web Browser URL":
+                    return "background-color:#ECFDF5; color:#065F46; font-weight:700;"
+                return "background-color:#FFFBEB; color:#92400E; font-weight:700;"
+
+            display_cols = [
+                "#", "Target URL", "Classification", "Confidence Score (/100)",
+                "Recommended Routing", "Static Pts", "Dynamic Pts", "HTTP Status", "Content-Type"
+            ]
+            st.dataframe(
+                summary_df[display_cols].style.map(_style_classification, subset=["Classification"]),
+                use_container_width=True,
+                hide_index=True,
+            )
+
+            # Detailed Cards
+            st.markdown('<div class="section-divider"></div>', unsafe_allow_html=True)
+            st.markdown(f"### <span style='color:{ICICI_NAVY}'>🔬 Detailed URL Inspection Breakdown</span>", unsafe_allow_html=True)
+
+            for idx, r in enumerate(filtered_results, 1):
+                label = r["short_label"]
+                if label == "API Calling URL":
+                    border_col = "#2563EB"
+                    badge_bg, badge_txt, badge_icon = "#EFF6FF", "#1D4ED8", "🔌"
+                elif label == "Normal Web Browser URL":
+                    border_col = "#059669"
+                    badge_bg, badge_txt, badge_icon = "#ECFDF5", "#065F46", "🌐"
+                else:
+                    border_col = "#D97706"
+                    badge_bg, badge_txt, badge_icon = "#FFFBEB", "#92400E", "⚖️"
+
+                st.markdown(
+                    f"""
+                    <div style="background:#FFFFFF; border:1px solid #E2E8F0; border-left:6px solid {border_col};
+                                border-radius:12px; padding:16px 22px; margin:10px 0; box-shadow:0 2px 8px rgba(0,0,0,0.04);">
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+                            <div style="flex:1; min-width:260px;">
+                                <div style="color:#94A3B8; font-size:0.72rem; font-weight:700; letter-spacing:0.5px;">
+                                    #{idx} &bull; {r['category']}
+                                </div>
+                                <div style="color:{ICICI_NAVY}; font-size:1.0rem; font-weight:700; word-break:break-all; margin-top:3px;">
+                                    {r['url']}
+                                </div>
+                            </div>
+                            <div style="display:flex; align-items:center; gap:14px;">
+                                <span style="background:{badge_bg}; color:{badge_txt}; border:1.5px solid {border_col};
+                                             padding:6px 16px; border-radius:20px; font-weight:800; font-size:0.88rem;">
+                                    {badge_icon} {label}
+                                </span>
+                                <div style="text-align:right;">
+                                    <div style="color:#94A3B8; font-size:0.68rem; font-weight:600;">API SCORE</div>
+                                    <div style="color:{border_col}; font-size:1.35rem; font-weight:800; line-height:1.1;">
+                                        {r['score']}/100
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div style="margin-top:10px; padding-top:8px; border-top:1px solid #F1F5F9; font-size:0.84rem; color:#334155;">
+                            <b>Recommended Routing:</b> <span style="color:{ICICI_NAVY}; font-weight:700;">{r['routing']}</span>
+                            &nbsp;&bull;&nbsp; <b>Static:</b> {r['static_points']:+d} pts
+                            &nbsp;&bull;&nbsp; <b>Dynamic:</b> {r['dynamic_points']:+d} pts
+                            &nbsp;&bull;&nbsp; <b>HTTP:</b> {r['status_code'] if r['status_code'] is not None else '—'}
+                            &nbsp;&bull;&nbsp; <b>Content-Type:</b> {r['content_type']}
+                        </div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+
+                with st.expander(f"View Inspection Findings & Security Policy for #{idx} ({r['host'] or r['url']})", expanded=(len(filtered_results) <= 3)):
+                    ev_col, pol_col = st.columns(2)
+                    with ev_col:
+                        st.markdown("**🔎 Evidence & Heuristic Checks:**")
+                        for ev in r.get("evidence", []):
+                            st.markdown(f"- `{ev}`")
+                    with pol_col:
+                        st.markdown("**🛡️ Recommended Security & Routing Policy:**")
+                        for pol in r.get("policy", []):
+                            st.markdown(f"- {pol}")
+
+            # Export Section
+            st.markdown('<div class="section-divider"></div>', unsafe_allow_html=True)
+            st.markdown(f"#### <span style='color:{ICICI_NAVY}'>📤 Export Classification Results</span>", unsafe_allow_html=True)
+            exp1, exp2 = st.columns(2)
+            with exp1:
+                st.download_button(
+                    label="📊 Download Classification Report as Excel (.xlsx)",
+                    data=url_classifier_service.export_results_excel(summary_df),
+                    file_name=f"URL_API_vs_Web_Classification_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx",
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    use_container_width=True,
+                )
+            with exp2:
+                st.download_button(
+                    label="📋 Download Classification Report as CSV (.csv)",
+                    data=url_classifier_service.export_results_csv(summary_df),
+                    file_name=f"URL_API_vs_Web_Classification_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv",
+                    mime="text/csv",
+                    use_container_width=True,
+                )
+        else:
+            st.info("No URLs match your current filter criteria.")
 
     render_icici_footer()
     st.stop()
